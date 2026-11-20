@@ -1,0 +1,16 @@
+<layer>
+  <name>empty_poi</name>
+  <id>LayerInfoImpl-5234625e:1a16863df02:-7fdb</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--570ae188:124761b8d78:-7fdf</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl-5234625e:1a16863df02:-7fdc</id>
+  </resource>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-10-23 12:21:18.721 UTC</dateCreated>
+</layer>

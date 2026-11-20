@@ -1,0 +1,33 @@
+# =====================================================================
+#  后端镜像（源码型 —— 可复现构建）
+#
+#  用法：把 docker-compose.yml 里 backend.build.dockerfile 改成
+#        deploy/Dockerfile.backend.src 再 build。
+#
+#  和产物型的区别：这个会从 BE/pom.xml 现场编译。
+#  适合：换台网络好的机器 / CI / 以后交接给别人。
+#  在现在这台 2核 3.6G、出口 0.5MB/s 的机器上跑它，光拉 maven 镜像就要十几分钟。
+# =====================================================================
+FROM maven:3.9-eclipse-temurin-17 AS build
+WORKDIR /src
+
+# 走阿里云镜像，不然从 Maven Central 拉依赖要等到天亮
+COPY deploy/maven-settings.xml /root/.m2/settings.xml
+
+# 先只拷 pom 拉依赖 —— 源码改动时这一层缓存还能命中
+COPY BE/pom.xml ./
+RUN mvn -B -q dependency:go-offline
+
+# 再拷源码编译。skipTests：镜像构建只管出包，测试在开发机跑
+COPY BE/src ./src
+RUN mvn -B -q -DskipTests package
+
+FROM eclipse-temurin:17-jre
+ENV TZ=Asia/Shanghai LANG=C.UTF-8
+WORKDIR /app
+RUN groupadd -r app && useradd -r -g app app
+COPY --from=build /src/target/be-*.jar /app/app.jar
+RUN chown -R app:app /app
+USER app
+EXPOSE 8094
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

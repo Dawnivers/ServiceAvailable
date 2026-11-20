@@ -1,0 +1,16 @@
+<layer>
+  <name>admin_area</name>
+  <id>LayerInfoImpl-5234625e:1a16863df02:-7fed</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--570ae188:124761b8d78:-7fe0</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl-5234625e:1a16863df02:-7fee</id>
+  </resource>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-10-23 11:12:31.41 UTC</dateCreated>
+</layer>

@@ -1,0 +1,177 @@
+# =====================================================================
+#  武汉公共服务设施可达性分析平台 —— 生产部署编排
+# =====================================================================
+#  对外只暴露 web 的 80 端口，并且绑在 127.0.0.1 上：
+#  外面由宝塔的 nginx（443，project4.dawnivers.top）反代进来。
+#  db / geoserver / backend 一律不 publish 端口，只在内部网络 sa_net 里互相访问。
+#
+#      浏览器 ──443──▶ 宝塔 nginx ──127.0.0.1:8088──▶ web(nginx)
+#                                                      ├─ /           静态 dist
+#                                                      ├─ /api/       ▶ backend:8094
+#                                                      └─ /geoserver/ ▶ geoserver:8080
+#                                                          backend ─┐
+#                                                          geoserver├─▶ db:5432
+#
+#  启动：  cd /www/wwwroot/serviceAnalysis/deploy && ./deploy.sh up
+# =====================================================================
+
+name: serviceavailable
+
+# ── 容器日志上限 ──────────────────────────────────────────────────────
+#  docker 默认的 json-file 驱动**不轮转**，GeoServer 又开了 stdOutLogging，
+#  不清这个上限的话 /var/lib/docker/containers/*/*-json.log 会一直长。
+#  （GeoServer 自己那个 logs/geoserver.log 是 RollingFile，自己会滚，不用管）
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+
+  # ── 数据库：PG 18 + PostGIS 3.6 + pgRouting 4.0.1 ───────────────────
+  # 版本必须和本地一致，否则 pg_dump 恢复出来的路网函数（pgr_drivingDistance 等）对不上
+  db:
+    image: pgrouting/pgrouting:18-3.6-4.0.1
+    container_name: sa_db
+    logging: *default-logging
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: Spatial
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      # ★ 必须挂 /var/lib/postgresql（父目录），不能挂 .../data。
+      #   PG 18 的官方镜像把 PGDATA 改成了 /var/lib/postgresql/18/docker
+      #   （这个镜像 docker inspect 里能看到），挂错位置数据会落在容器可写层，
+      #   容器一重建数据库就没了。
+      - sa_db_data:/var/lib/postgresql
+      - ./init:/docker-entrypoint-initdb.d:ro   # 首次初始化时自动灌 dump
+      - ./geodata:/geodata:ro                    # dump 文件（只读挂载）
+    # 3.6GB 内存的机器，PG 不能按默认吃满 1/4
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - work_mem=32MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - max_connections=80
+      - -c
+      - random_page_cost=1.1
+    healthcheck:
+      # ★ 必须走 TCP（-h 127.0.0.1）而不是默认的 unix socket。
+      #   镜像初始化时那个临时 server 只监听 socket、listen_addresses=''，
+      #   用 socket 检查会在 pg_restore 还没跑完时就报 healthy，
+      #   于是 backend / geoserver 提前启动、连不上库。
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d Spatial"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 300s     # 首次启动要跑 pg_restore（51MB dump），给足时间
+    networks:
+      - sa_net
+    mem_limit: 900m
+
+  # ── 地图服务：GeoServer 2.28.5（和本地同版本） ──────────────────────
+  geoserver:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.geoserver
+    image: sa-geoserver:${TAG:-latest}
+    container_name: sa_geoserver
+    logging: *default-logging
+    restart: unless-stopped
+    environment:
+      GEOSERVER_DATA_DIR: /opt/geoserver_data
+      # -Xmx 是这台机器上最要紧的一个参数：GeoServer 默认按机器内存分配，
+      # 3.6GB 机器上会抢到 1GB+，把 JVM 挤爆。
+      # 2026-11-06 上调 700m→900m：实测容器 RSS 已经 1018MB / 上限 1074MB，
+      # 贴顶跑意味着 native 内存（字体栅格化、SVG 渲染、图像缓冲）一涨就被
+      # cgroup OOM kill。容器上限同时放到 1.4G 给 native 留空间。
+      JAVA_OPTS: "-Xms256m -Xmx900m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai"
+      TZ: Asia/Shanghai
+    volumes:
+      # 数据目录含 wuhan 工作区（poi/admin_area/grid_500m + 9 个 SLD）
+      # 以及 security/geoserver.jceks —— 数据源密码能否解开全靠这个密钥库
+      - ./geoserver_data:/opt/geoserver_data
+    ports:
+      # ★ 只绑 127.0.0.1:18080。公网进不来（外面只有 443 → web 容器），
+      #   但部署脚本要用 REST 改数据源密码，而 web 容器的 nginx 把
+      #   /geoserver/rest 挡成 403 了 —— 所以这里留一条本机通道。
+      #   顺带好处：本地 ssh -L 18080:127.0.0.1:18080 就能用浏览器管理 GeoServer。
+      - "127.0.0.1:18080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - sa_net
+    mem_limit: 1400m
+
+  # ── 后端：Spring Boot 3.5 / JDK 17 ─────────────────────────────────
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    image: sa-backend:${TAG:-latest}
+    container_name: sa_backend
+    logging: *default-logging
+    restart: unless-stopped
+    environment:
+      # application.properties 里写的是 spring.profiles.active=local，
+      # 但服务器上没有 application-local.properties，所以用环境变量覆盖掉，
+      # 数据库连接也全部走环境变量（Spring 的松散绑定：SPRING_DATASOURCE_*）
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/Spatial
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx400m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai"
+      TZ: Asia/Shanghai
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - sa_net
+    mem_limit: 700m
+
+  # ── 前端：nginx 托管 dist，并把 /api 与 /geoserver 反代到内部服务 ──
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.frontend
+      args:
+        # 天地图 tk 是构建期写进 bundle 的，所以必须在这里当 build arg 传
+        VITE_TDT_VEC: ${VITE_TDT_VEC}
+        VITE_TDT_CVA: ${VITE_TDT_CVA}
+        VITE_TDT_IMG: ${VITE_TDT_IMG}
+        VITE_TDT_CIA: ${VITE_TDT_CIA}
+    image: sa-web:${TAG:-latest}
+    container_name: sa_web
+    logging: *default-logging
+    restart: unless-stopped
+    volumes:
+      # 挂进来而不是烤进镜像：改完 nginx -s reload 就生效，方便维护
+      #（比如临时开放 GeoServer 管理界面）
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      # ★ 只绑 127.0.0.1：公网访问必须经过宝塔的 443
+      - "127.0.0.1:${WEB_PORT:-8088}:80"
+    depends_on:
+      - backend
+      - geoserver
+    networks:
+      - sa_net
+    mem_limit: 200m
+
+networks:
+  sa_net:
+    driver: bridge
+
+volumes:
+  sa_db_data:
+    name: sa_db_data

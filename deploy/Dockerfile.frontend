@@ -1,0 +1,18 @@
+# =====================================================================
+#  前端镜像（产物型 —— docker-compose 默认用这个）
+#
+#  同样的理由：不在服务器上装 node / 拉依赖，
+#  本地 pnpm build 出 dist（顺手就把天地图 tk 烤进去了）→ 传上来 → 这里只做 nginx。
+#
+#  想要从源码构建（含 build arg 传 tk）用 Dockerfile.frontend.src
+# =====================================================================
+FROM nginx:1.27-alpine
+
+# 站点配置：静态 + /api、/geoserver 反代
+#（compose 里另外还 bind mount 了一份，方便改完 reload 不重建）
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+
+# 本地构建产物（deploy/artifacts/dist）
+COPY deploy/artifacts/dist /usr/share/nginx/html
+
+EXPOSE 80

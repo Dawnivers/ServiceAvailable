@@ -1,0 +1,26 @@
+# ── 构建上下文裁剪 ────────────────────────────────────────────────────
+# 这两个 Dockerfile 的 context 都是仓库根目录，所以这里挡掉的东西
+# 会直接决定「发给 docker 守护进程的上下文有多大」。
+# 实测：data/ 462MB、FE/node_modules 数百 MB，不挡构建会极慢。
+
+# OSM 原始数据（462MB）：只在本地跑 etl 用，镜像里不要
+data/
+mock/
+
+# 依赖与构建产物（容器内会重新装/重新编）
+**/node_modules
+**/target
+FE/.chk
+
+# 版本库与本地工具缓存
+.git
+.dsh-code-index
+
+# 文档大图（前端文档用，不进镜像）
+FE/docs/img
+
+# 敏感配置与数据（绝不进镜像）
+deploy/geodata/
+deploy/geoserver_data/logs/
+**/.env
+**/application-local.properties

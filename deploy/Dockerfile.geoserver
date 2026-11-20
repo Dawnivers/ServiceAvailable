@@ -1,0 +1,53 @@
+# =====================================================================
+#  GeoServer 镜像 —— 用「官方二进制发行版」自己装，而不是拉 docker.osgeo.org 的镜像
+#
+#  为什么不直接用官方 Docker 镜像：
+#    这台服务器到 docker.osgeo.org 只有 ~70KB/s（拉 700MB 要三小时），
+#    而本机上传到服务器有 2.2MB/s。本地这个 D:\geoserver 就是
+#    geoserver-2.28.5-bin.zip 解出来的 Jetty 发行版（纯 Java，跨平台），
+#    150MB 传上来两分钟，版本和数据目录还是 100% 对齐的。
+#
+#  以后网络好了想换回官方镜像：把 docker-compose.yml 里 geoserver 的
+#  build 段删掉，改回 image: docker.osgeo.org/geoserver:2.28.5 即可，
+#  数据目录的挂载方式完全一样。
+# =====================================================================
+FROM eclipse-temurin:17-jre
+
+ENV TZ=Asia/Shanghai \
+    LANG=C.UTF-8 \
+    GEOSERVER_HOME=/opt/geoserver \
+    GEOSERVER_DATA_DIR=/opt/geoserver_data
+
+WORKDIR /opt/geoserver
+
+# 官方发行版（deploy/geoserver-dist，已剔除本地 data_dir 与 Windows 批处理）
+COPY deploy/geoserver-dist/ /opt/geoserver/
+
+# ★ 两个在 Linux 上会翻车的细节，必须在这里兜住：
+#   1. 可执行位：这些文件是从 Windows 解压后复制来的，NTFS 不存 exec 位，
+#      落到镜像里就是 644，启动会直接 "Permission denied"
+#   2. 行尾：万一是 CRLF，bash 会报 "bad interpreter: /bin/sh^M"
+RUN chmod +x /opt/geoserver/bin/*.sh \
+ && sed -i 's/\r$//' /opt/geoserver/bin/*.sh
+
+# ── 中文字体 ────────────────────────────────────────────────────────
+# Base 镜像只有 DejaVu，没有任何中文字体。SLD 里的标签一旦是中文，
+# JVM 画不出字形就全渲染成 □□□（豆腐块）。alpine/slim 类镜像必须补这一步。
+#
+# 换成阿里云源再装：直连 archive.ubuntu.com 在这台机器上很慢
+RUN sed -i 's|//archive.ubuntu.com|//mirrors.aliyun.com|g; s|//security.ubuntu.com|//mirrors.aliyun.com|g' /etc/apt/sources.list \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        fontconfig fonts-wqy-zenhei \
+ && rm -rf /var/lib/apt/lists/*
+
+# 把 SLD 里的 "Microsoft YaHei" 等 Windows 字体名映射到文泉驿，
+# 好处是不用改 SLD（本地 Windows 继续用雅黑）
+COPY deploy/fonts/99-cjk-alias.conf /etc/fonts/conf.d/99-cjk-alias.conf
+RUN fc-cache -f && fc-list :lang=zh | head -3
+
+EXPOSE 8080
+
+# startup.sh 会自己找 webapps 下的 marlin.jar，拼好 --add-exports/--add-opens，
+# 再 exec java -Djetty.base=$GEOSERVER_HOME -DGEOSERVER_DATA_DIR=$GEOSERVER_DATA_DIR -jar start.jar
+CMD ["/opt/geoserver/bin/startup.sh"]

@@ -12,3 +12,23 @@ mock/
 # 零散数据：wuhan.json（武汉边界原始数据，137 KB）+ 一个 0 字节草稿
 # 待整理 —— 之后决定并入 etl/ 还是丢弃，先不提交
 data/
+
+# ── 部署（含数据库密码与数据快照，绝不进版本库） ──────────────────
+deploy/.env
+deploy/geodata/
+deploy/geoserver_data/logs/
+*.tgz
+
+# 部署产物与体积大的二进制（可重新生成，不进版本库）
+deploy/artifacts/
+# GeoServer 官方发行版：从 geoserver.org 下 geoserver-2.28.5-bin.zip 解压到 deploy/geoserver-dist/
+deploy/geoserver-dist/
+
+# 环境变量备份文件：含天地图 token，只保留 FE/.env 一份
+*.env.bak
+# ── GeoServer 运行时凭据（master 口令 / admin 摘要 / 解密用 jceks 密钥库）──
+deploy/geoserver_data/security/
+# 瓦片缓存与元数据（可由 GWC 重建）
+deploy/geoserver_data/gwc/
+# 数据源配置里存着 crypt1: 加密口令（解密密钥在上面的 security/），不入库
+deploy/geoserver_data/workspaces/wuhan/spatial_db/datastore.xml

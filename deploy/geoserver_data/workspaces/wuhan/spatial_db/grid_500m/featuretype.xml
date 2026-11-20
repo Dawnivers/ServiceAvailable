@@ -1,0 +1,48 @@
+<featureType>
+  <id>FeatureTypeInfoImpl--224cd49c:1a1964a6aa5:-8000</id>
+  <name>grid_500m</name>
+  <nativeName>grid_500m</nativeName>
+  <namespace>
+    <id>NamespaceInfoImpl-5234625e:1a16863df02:-7ff0</id>
+  </namespace>
+  <title>grid_500m</title>
+  <abstract>500m grid with 800m walkability stats</abstract>
+  <keywords>
+    <string>features</string>
+    <string>grid_500m</string>
+  </keywords>
+  <srs>EPSG:4326</srs>
+  <nativeBoundingBox>
+    <minx>113.6969985961914</minx>
+    <maxx>115.07850646972656</maxx>
+    <miny>29.969999313354492</miny>
+    <maxy>31.36050033569336</maxy>
+    <crs>EPSG:4326</crs>
+  </nativeBoundingBox>
+  <latLonBoundingBox>
+    <minx>113.6969985961914</minx>
+    <maxx>115.07850646972656</maxx>
+    <miny>29.969999313354492</miny>
+    <maxy>31.36050033569336</maxy>
+    <crs>EPSG:4326</crs>
+  </latLonBoundingBox>
+  <projectionPolicy>FORCE_DECLARED</projectionPolicy>
+  <enabled>true</enabled>
+  <advertised>true</advertised>
+  <metadata>
+    <entry key="cachingEnabled">false</entry>
+  </metadata>
+  <store class="dataStore">
+    <id>DataStoreInfoImpl-5234625e:1a16863df02:-7fef</id>
+  </store>
+  <serviceConfiguration>false</serviceConfiguration>
+  <internationalTitle/>
+  <internationalAbstract/>
+  <maxFeatures>0</maxFeatures>
+  <numDecimals>0</numDecimals>
+  <padWithZeros>false</padWithZeros>
+  <forcedDecimal>false</forcedDecimal>
+  <overridingServiceSRS>false</overridingServiceSRS>
+  <skipNumberMatched>false</skipNumberMatched>
+  <circularArcPresent>false</circularArcPresent>
+</featureType>

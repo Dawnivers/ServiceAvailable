@@ -1,0 +1,31 @@
+# =====================================================================
+#  后端镜像（产物型 —— docker-compose 默认用这个）
+#
+#  为什么是产物型：这台服务器出口带宽只有 ~0.5MB/s，
+#  在服务器上跑多阶段构建要额外拉 maven 镜像（~500MB）和全套 Maven 依赖，
+#  而本地 Maven 仓库是热的，编一次只要几十秒。
+#  所以：本地 mvn package → 只把 jar 传上来 → 这里只做「JRE + jar」。
+#
+#  想要「git clone 完直接 docker compose build」的完全可复现路径，
+#  用同目录下的 Dockerfile.backend.src
+# =====================================================================
+FROM eclipse-temurin:17-jre
+
+ENV TZ=Asia/Shanghai \
+    LANG=C.UTF-8
+
+WORKDIR /app
+
+# 非 root 运行
+RUN groupadd -r app && useradd -r -g app app
+
+# 本地构建产物（deploy/artifacts/be.jar），由打包脚本放进来
+COPY deploy/artifacts/be.jar /app/app.jar
+
+RUN chown -R app:app /app
+USER app
+
+EXPOSE 8094
+
+# 堆参数由 docker-compose 的 JAVA_TOOL_OPTIONS 注入，换机器不用改镜像
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
