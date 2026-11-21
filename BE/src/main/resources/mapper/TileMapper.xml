@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.dawnivers.be.mapper.TileMapper">
+
+    <!-- ══════════════════════════════════════════════════════════════
+         为什么这里用 resultMap 而不是 resultType：
+         返回类型是 byte[]，MyBatis 会把它当成「多行结果」直接报错。
+         包成 TileBlob 后必须用 <constructor> 明确构造参数类型，
+         javaType 写 "_byte[]"（下划线别名 = 原始类型 byte[]，
+         不带下划线的 "byte[]" 指的是包装类 Byte[]，别写错）。
+
+         为什么不写 SELECT 的列别名成 poi_mvt：
+         别名 data 是为了和 record 的字段名对上 ——
+         MyBatis 的 constructor 映射按 column 名找参数，
+         列名对不上就是 null。
+         ══════════════════════════════════════════════════════════════ -->
+    <resultMap id="TileBlobMap" type="com.dawnivers.be.dto.TileBlob">
+        <constructor>
+            <arg column="data" javaType="_byte[]"/>
+        </constructor>
+    </resultMap>
+
+    <!-- ══════════════════════════════════════════════════════════════
+         唯一一条 SQL：把三个整数交给库里的瓦片函数。
+
+         为什么这么短：切瓦片的逻辑全在 PostgreSQL 的 poi_mvt() 里
+         （见 BE/db/05_mvt_poi.sql），Java 这一侧不参与任何几何计算。
+         这样换服务器、换语言（pg_tileserv / Node）都能复用同一份逻辑。
+
+         ★ 0 个要素时 ST_AsMVT 返回长度 0 的 bytea（不是 null），
+           到 controller 会变成 204，见 TileController。
+         ══════════════════════════════════════════════════════════════ -->
+    <select id="selectPoiTile" resultMap="TileBlobMap">
+        SELECT poi_mvt(#{z}, #{x}, #{y}) AS data
+    </select>
+
+</mapper>
