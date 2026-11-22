@@ -13,6 +13,10 @@ export const LAYER = [
       { label: '公园', count: 1163, color: '#2E7D32' },
     ],
   },
+  {
+  id: 'poiMvt', name: 'POI 设施（MVT）', tag: '16,016 · 矢量瓦片',
+  kind: 'mvt', defaultOpacity: 1,
+},
   /**
    * 格网热力图。
    *

@@ -87,7 +87,7 @@ AS $$
 
   -- 【策略·收尾】要素数上限加在这里，例如 ORDER BY ... LIMIT 3000
   -- IS NOT NULL 不能省：被裁掉的几何若不剔除会静默丢要素（实测 2,322 → 2,321）
-  f AS (SELECT * FROM mvt WHERE geom IS NOT NULL)
+  f AS (SELECT * FROM mvt WHERE geom IS NOT NULL ORDER BY gid)
 
   -- 【内容·图层名】'poi' 会写进瓦片；前端 style 里按 layerName 取要素，改名前端要跟
   SELECT ST_AsMVT(f.*, 'poi') FROM f;

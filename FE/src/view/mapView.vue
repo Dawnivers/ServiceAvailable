@@ -36,6 +36,8 @@ import { unByKey } from 'ol/Observable.js';
 import { defaults } from 'ol/control/defaults.js';
 import { createDrawingController } from '@/map/drawing';
 
+import { createPoiMvtLayer } from '@/map/vectorTiles';
+
 // 向父组件暴露地图实例（场景就绪 / 销毁时各发一次）
 const emit = defineEmits(['ready']);
 
@@ -169,12 +171,14 @@ onMounted(() => {
   );
   const poiLayer = createPOILayer(map, CONFIG.WMS_URL, 'wuhan:poi', 'poi');
 
+  const poiMvtLayer = createPoiMvtLayer(map, 'poiMvt');
   watchController([
     { id: 'base', layer: baseLayer },
     { id: 'anno', layer: annoLayer },
     { id: 'admin', layer: adminLayer },
     { id: 'heat', layer: heatLayer },
     { id: 'poi', layer: poiLayer },
+    { id: 'poiMvt', layer: poiMvtLayer },
   ]);
 
   // 绘制控制器：分析图形单独一层，压在最上面（zIndex 100）

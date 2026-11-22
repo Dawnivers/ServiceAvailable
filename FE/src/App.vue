@@ -94,8 +94,9 @@ function enterAnalysis(opts = {}) {
   analysis.enter(opts)
 
   // 热力图让位，POI 亮起（两者在 store 里互斥，先关热力再开 POI 顺序无所谓）
+  //补充：加入Mvt后，视图层情况加图层
   store.toggle('heat', false)
-  store.toggle('poi', true)
+   if (!store.visible.poi && !store.visible.poiMvt) store.toggle('poi', true)
 }
 
 /** 统一退出：分析结束 → 复原进去前的图层状态 */
@@ -605,7 +606,7 @@ const layers = computed(() =>
     // 否则切到影像后面板还写着"天地图影像"以外的名字，容易看岔
     name: d.id === 'base' ? baseMapLabel(store.baseMap) : d.name,
     visible: store.visible[d.id],
-    opacity: d.kind === 'wms' ? store.opacity[d.id] : null,
+    opacity: d.kind !== 'base' ? store.opacity[d.id] : null,
     chips: d.chips,                        // 只有 poi 有
     options: d.options,                    // 只有 heat 有（可点的类别单选）
     selected: d.id === 'heat' ? store.heatCategory : undefined,

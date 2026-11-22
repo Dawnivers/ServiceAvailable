@@ -1,0 +1,7 @@
+HTTP/1.1 200 
+Cache-Control: max-age=21600, public
+vary: accept-encoding
+Content-Type: application/vnd.mapbox-vector-tile
+Content-Length: 53869
+Date: Sun, 22 Nov 2026 01:54:31 GMT
+
