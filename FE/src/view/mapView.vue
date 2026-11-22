@@ -37,6 +37,7 @@ import { defaults } from 'ol/control/defaults.js';
 import { createDrawingController } from '@/map/drawing';
 
 import { createPoiMvtLayer } from '@/map/vectorTiles';
+import { pickMvtPoi } from '@/map/pickMvt';
 
 // 向父组件暴露地图实例（场景就绪 / 销毁时各发一次）
 const emit = defineEmits(['ready']);
@@ -90,7 +91,7 @@ let clickKey = null;
 let drawing = null; // 绘制控制器（分析模式才有内容）
 let heatLayer = null; // 热力图层（类别切换时要 updateParams）
 let hover = null; // 悬停高亮控制器（探针 + 高亮层）
-
+let pickSeq = 0;
 /**
  * 把 store 里的「工具 / 半径 / 中心」同步到绘制控制器。
  *
@@ -207,6 +208,8 @@ onMounted(() => {
     //   这一下点击是"选分析中心"或"落测距点"，不是"看设施/看格子"
     if (analysis.active) return;
 
+    //热力图分支
+
     // ★ 热力图优先：它开着的时候用户点的是"面"（格子），不是"点"（设施）。
     //   两者在 store 里互斥，所以不会冲突；写成热力优先是为了表达意图。
     //   pickGrid 内部会再判一次图层可见性（看不见格子就别弹卡片）。
@@ -247,7 +250,47 @@ onMounted(() => {
       return;
     }
 
+    //MVT分支 和 WMS 分支的区别只有一件事：要素是浏览器里现成的，
+
+    if (layerStore.visible.poiMvt) { 
+      const mvt = pickMvtPoi(map, evt);
+
+       if (!mvt) {
+        selection.clear();
+        hover?.clearSelected();
+        return;
+       }
+
+      // ★ 点击序号：连点两下时，先回来的那次响应不能把名字贴到后点的环上
+      const seq = ++pickSeq; // let pickSeq ==0
+
+      const POI_CATEGORY_LABEL = {
+        school: '学校',
+        hospital: '医院',
+        mall: '商场',
+        park: '公园',
+};
+
+      //先画环
+       hover?.setSelected(
+        { ...mvt, properties: { name: POI_CATEGORY_LABEL[mvt.category] ?? '设施' } },
+        'poi',
+       );
+
+       //根据返回的gid 更新仓库，仓库的值变化，触发watch,向数据库发请求
+       await selection.setPoi(mvt.gid);
+
+      if (seq !== pickSeq) return; // 已经点了别的点，这次的名字作废
+
+      // 详情回来后把标签换成真名（环不用重画，hover 内部会重绘一次）
+      const name = selectionStore.poi?.name;
+      if (name) hover?.setSelected({ ...mvt, properties: { name } }, 'poi');
+      return;
+
+    }
+
     // POI 分支：同样要拿整条要素，选中态才能画光圈
+
     const hit = await pickPoi(map, evt);
     const gid = hit?.id ? Number(String(hit.id).split('.').pop()) : null;
 
@@ -262,6 +305,7 @@ onMounted(() => {
 
   // 地图就绪后通知父组件（比例尺组件需要 map 实例）
   // ★ 传出去的必须是原始实例，父组件那边用 shallowRef 接，别进 reactive
+  if (import.meta.env.DEV) window.__map = map;
   emit('ready', map);
 });
 
@@ -280,7 +324,7 @@ onMounted(() => {
  */
 registerWatcher(
   'hoverReset',
-  () => [analysis.active, layerStore.visible.heat, layerStore.visible.poi],
+  () => [analysis.active, layerStore.visible.heat, layerStore.visible.poi,layerStore.visible.poiMvt,],
   ([analyzing, heatOn, poiOn]) => {
     hover?.reset();
     // 关热力图 / 进分析模式 → 选中框也该收掉，否则会浮在一张不相干的图上
@@ -310,7 +354,7 @@ registerWatcher(
  *   不加这一层，点格子时前面的 selection.clear() 会把刚设好的格子选中框擦掉。
  */
 registerWatcher('poiSelection', () => selectionStore.poi, (poi) => {
-  if (!poi && layerStore.visible.poi) hover?.clearSelected();
+  if (!poi && (layerStore.visible.poi || layerStore.visible.poiMvt)) { hover?.clearSelected();} 
 });
 
 registerWatcher(

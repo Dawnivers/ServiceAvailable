@@ -32,6 +32,12 @@ function styleFn(feature) {
       radius: 4,
       fill: new Fill({ color }),
       stroke: new Stroke({ color: '#ffffff', width: 1 }),
+      
+      declutterMode: 'none',//不加这一行，MVT 图层上的点"看得见但永远点不中"
+        
+       // declutter 参与压盖避让：跟别人重叠时可能被自动隐藏
+       //'obstacle'	自己不避让，但会挡住别人
+       //''	完全不参与避让，永远画出来
     }),
   });
 }
