@@ -96,7 +96,8 @@ function enterAnalysis(opts = {}) {
   // 热力图让位，POI 亮起（两者在 store 里互斥，先关热力再开 POI 顺序无所谓）
   //补充：加入Mvt后，视图层情况加图层
   store.toggle('heat', false)
-   if (!store.visible.poi && !store.visible.poiMvt) store.toggle('poi', true)
+   // ★ 加 gridMvt 判断：格网开着时若强开 POI，互斥会把格网挤掉（用户会以为"点一下分析格网就没了"）
+   if (!store.visible.poi && !store.visible.poiMvt && !store.visible.gridMvt) store.toggle('poi', true)
 }
 
 /** 统一退出：分析结束 → 复原进去前的图层状态 */
@@ -601,7 +602,7 @@ const overlayDegrees = computed(() =>
 
 const layers = computed(() =>
   LAYER.map(d => ({
-    ...d,                                  // id / name / tag
+    ...d,                                  // id / name / tag / group
     // 底图那一行的名字跟着当前底图变（天地图矢量 / 天地图影像），
     // 否则切到影像后面板还写着"天地图影像"以外的名字，容易看岔
     name: d.id === 'base' ? baseMapLabel(store.baseMap) : d.name,
@@ -612,6 +613,24 @@ const layers = computed(() =>
     selected: d.id === 'heat' ? store.heatCategory : undefined,
   }))
 )
+
+/**
+ * 两列对照：左「底图 + 栅格服务（天地图 / WMS）」｜右「矢量瓦片（MVT）」。
+ *
+ * ★ 分组只影响摆放，不影响逻辑：两列共用同一个 toggle / setOpacity，
+ *   所以互斥、透明度、watch → 图层这一整条链没有任何分叉。
+ * ★ 判断依据是 LAYER 里的 group 字段，不是 kind —— kind 描述"怎么渲染"，
+ *   group 描述"摆在哪"，以后想把 admin 也挪到右边，只改 layers.js 一处。
+ * ★ 行与行的配对由右列每项的 pair 字段决定（poiMvt → poi、gridMvt → heat），
+ *   所以「POI 设施」和「POI 设施（MVT）」永远在同一行。
+ */
+const wmsLayers = computed(() => layers.value.filter((d) => d.group !== 'mvt'))
+const mvtLayers = computed(() => layers.value.filter((d) => d.group === 'mvt'))
+
+const panelColumns = computed(() => [
+  { title: '图层控制', layers: wmsLayers.value },
+  { title: '矢量瓦片（MVT）', layers: mvtLayers.value },
+])
 
 const onToggle = (id, next) => store.toggle(id, next) //切换显隐
 const onOpacityChange = (id, v) => store.setOpacity(id, v)  //切换透明
@@ -637,14 +656,16 @@ const onOptionPick = (id, key) => {
 
   <mapView @ready="onMapReady" />
 
-  <!-- 左上：浏览模式是图层控制，分析模式换成分析工具（同一位置，宽度一致，切换不跳） -->
-  <LayerPanel
-    v-if="!analysis.active"
-    :layers="layers"
-    @toggle="onToggle"
-    @opacity-change="onOpacityChange"
-    @option-pick="onOptionPick"
-  />
+  <!-- 左上：浏览模式是「底图+WMS ｜ MVT」对照面板，分析模式换成分析工具
+       （同一位置，宽度一致，切换不跳） -->
+  <template v-if="!analysis.active">
+    <LayerPanel
+      :columns="panelColumns"
+      @toggle="onToggle"
+      @opacity-change="onOpacityChange"
+      @option-pick="onOptionPick"
+    />
+  </template>
   <AnalysisToolbar
     v-else
     :tool="analysis.tool"

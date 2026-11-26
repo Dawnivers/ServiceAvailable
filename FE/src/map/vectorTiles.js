@@ -1,71 +1,103 @@
 import VectorTileLayer from 'ol/layer/VectorTile.js';
 import VectorTileSource from 'ol/source/VectorTile.js';
 import MVT from 'ol/format/MVT.js';
-import Style from 'ol/style/Style.js';
-import CircleStyle from 'ol/style/Circle.js';
-import Fill from 'ol/style/Fill.js';
-import Stroke from 'ol/style/Stroke.js';
+import { poiStyle } from './style/poiStyle.js';
+import { gridStyle } from './style/gridStyle.js';
+import { roadStyle } from './style/roadStyle.js';
 
- /* 
- * vectorTiles —— POI 的矢量瓦片（MVT）图层工厂
- *
- * 和 WMS 那条路只差最后一段：
- *   WMS：浏览器 → /geoserver/wms?LAYERS=poi → GeoServer 启动 JVM 渲染 PNG → 贴图
- *   MVT：浏览器 → /api/tiles/poi/{z}/{x}/{y}.pbf → poi_mvt() → protobuf 字节
- *        → OL 在浏览器里解码成 Feature → Canvas 直接画
- *
- * 前者服务端把「像素」算好送来，后者只送「几何 + 属性」，样式留在客户端。 
- */
+export const Z = { grid: 12, road: 20, poi: 30 };
 
- const CATEGORY_COLOR = {
-  school: '#1565C0',
-  hospital: '#C62828',
-  mall: '#EF6C00',
-  park: '#2E7D32',
-};
-
-function styleFn(feature) {
-  const color = CATEGORY_COLOR[feature.get('category')] 
-  
-    return new Style({
-    image: new CircleStyle({
-      radius: 4,
-      fill: new Fill({ color }),
-      stroke: new Stroke({ color: '#ffffff', width: 1 }),
-      
-      declutterMode: 'none',//不加这一行，MVT 图层上的点"看得见但永远点不中"
-        
-       // declutter 参与压盖避让：跟别人重叠时可能被自动隐藏
-       //'obstacle'	自己不避让，但会挡住别人
-       //''	完全不参与避让，永远画出来
-    }),
-  });
-}
-
+export const MIN_ZOOM = { poi: 0, grid: 8, road: 13 };
+export const TILE_MIN_ZOOM = { poi: 0, grid: 11, road: 12 };
 
 /**
  * @param {import('ol/Map').default} map
- * @param {string} id 图层的 store 键（同时写进 layer 的 properties，供排查用）
+ * @param {{
+ *   id: string,            // store 里的键，同时写进 layer.properties.id 供命中筛选用
+ *   layerName: string,     // = SQL 里 ST_AsMVT(f.*, 'xxx') 的图层名
+ *   style: Function,       // (feature, resolution) => Style | Style[] | undefined
+ *   zIndex?: number,       // 点线面的图层 层级
+ *   minZoom?: number,      // 视图 zoom  小于这个zoom就不显示
+ *   tileMinZoom?: number,  // 瓦片 z
+ * }} opts
  */
-export function createPoiMvtLayer(map, id) {
+function createMvtLayer(map, opts) {
+  const {
+    id, layerName, style,
+    zIndex = 0,
+    minZoom = 0,
+    tileMinZoom = 0,
+  } = opts;
+
   const layer = new VectorTileLayer({
-    // 和 wms.js 同一个约定：properties.id 让 watchController / 调试能认出来
     properties: { id },
+    zIndex,
+    minZoom,
+
+    // ★ declutter 保持默认 true，不要设 false：
+    //   命中检测要读 declutteredFeatures，关掉就退化成 F3 那个「看得见点不中」的坑。
+    //   真正的避让行为由每个样式的 declutterMode: 'none' 决定。
+    declutter: true,
+
+    preload: 0,                    // 不预取相邻瓦片：低 zoom 时预取等于自己制造流量
+    cacheSize: 128,                // 默认 128，显式写出来方便后面按内存调
+    useInterimTilesOnError: false, // 失败就空着，别把上一级模糊瓦片放大
 
     source: new VectorTileSource({
-      
-      format: new MVT({ layers: ['poi'] }),
-      url: '/api/tiles/poi/{z}/{x}/{y}.pbf',
-      // 其余全用默认值，且每个默认值都恰好是对的：
-      //   projection  EPSG:3857  ← ST_TileEnvelope 也是 3857
-      //   tileSize    512         ← 只影响网格粒度，MVT 语义与它无关
-      // 注意 zDirection 是「整数级之间偏向用哪一级」，跟 y 方向无关，别拿它当 TMS 开关
+      format: new MVT({ layers: [layerName] }),
+      url: `/api/tiles/${layerName}/{z}/{x}/{y}.pbf`,
+      minZoom: tileMinZoom,
+      maxZoom: 20,
     }),
 
-    style: styleFn,
-
+    style,
   });
 
   map.addLayer(layer);
   return layer;
+}
+
+
+//点
+export function createPoiMvtLayer(map, id) {
+  const layer = createMvtLayer(map, {
+    id,
+    layerName: 'poi',
+    style: poiStyle,
+    zIndex: Z.poi,
+    minZoom: MIN_ZOOM.poi,
+    tileMinZoom: TILE_MIN_ZOOM.poi,
+  });
+
+  
+  return layer;
+}
+
+//面
+export function createGridMvtLayer(map, id) {
+  const layer=createMvtLayer(map, {
+    id,
+    layerName: 'grid',
+    style: gridStyle,
+    zIndex: Z.grid,
+    minZoom: MIN_ZOOM.grid,
+    tileMinZoom: TILE_MIN_ZOOM.grid,
+  });
+  return layer
+
+}
+
+//线
+
+export function createRoadMvtLayer(map, id) {
+   const layer= createMvtLayer(map, {
+    id,
+    layerName: 'road',
+    style: roadStyle,
+    zIndex: Z.road,
+    minZoom: MIN_ZOOM.road,
+    tileMinZoom: TILE_MIN_ZOOM.road,
+   });
+  
+  return layer
 }

@@ -1,11 +1,16 @@
 import { HEAT_CATEGORIES } from './heatmap.js';
 
 export const LAYER = [
-  { id: 'base',  name: '天地图影像', kind: 'base'   },
-  { id: 'anno',  name: '注记',       kind: 'base'   },
-  { id: 'admin', name: '武汉区划',   kind: 'wms', wms: 'admin' },
+  { id: 'base', name: '天地图影像', kind: 'base' },
+  { id: 'anno', name: '注记', kind: 'base' },
+  { id: 'admin', name: '武汉区划', kind: 'wms', wms: 'admin' },
   {
-    id: 'poi', name: 'POI 设施', tag: '16,016', kind: 'wms', wms: 'poi', defaultOpacity: 1,
+    id: 'poi',
+    name: 'POI 设施',
+    tag: '16,016',
+    kind: 'wms',
+    wms: 'poi',
+    defaultOpacity: 1,
     chips: [
       { label: '学校', count: 4648, color: '#1565C0' },
       { label: '医院', count: 5347, color: '#C62828' },
@@ -14,9 +19,31 @@ export const LAYER = [
     ],
   },
   {
-  id: 'poiMvt', name: 'POI 设施（MVT）', tag: '16,016 · 矢量瓦片',
-  kind: 'mvt', defaultOpacity: 1,
-},
+    id: 'poiMvt',
+    name: 'POI 设施（MVT）',
+    tag: '16,016 · 矢量瓦片',
+    kind: 'mvt',
+    defaultOpacity: 1,
+    group: 'mvt',
+    pair: 'poi', // ← 和左列「POI 设施」是同一批数据，面板里并排同一行
+  },
+  {
+    id: 'gridMvt',
+    name: '格网（MVT）',
+    tag: '39,820 · 矢量瓦片',
+    kind: 'mvt',
+    defaultOpacity: 0.85,
+    group: 'mvt',
+    pair: 'heat', // ← 和左列「可达性热力图」并排（都是格网，只是一为 WMS 一为瓦片）
+  },
+  {
+    id: 'roadMvt',
+    name: '步行路网（MVT）',
+    tag: '241,611 · 矢量瓦片',
+    kind: 'mvt',
+    defaultOpacity: 0.9,
+    group: 'mvt',
+  },
   /**
    * 格网热力图。
    *
@@ -27,8 +54,12 @@ export const LAYER = [
    * ★ 地图上的层级要低于 poi（点浮在面之上），见 mapView 里的建层顺序。
    */
   {
-    id: 'heat', name: '可达性热力图', tag: '500m 格网',
-    kind: 'wms', wms: 'heat', defaultOpacity: 0.8,
+    id: 'heat',
+    name: '可达性热力图',
+    tag: '500m 格网',
+    kind: 'wms',
+    wms: 'heat',
+    defaultOpacity: 0.8,
     options: HEAT_CATEGORIES.map((c) => ({ key: c.key, label: c.label })),
   },
-]
+];

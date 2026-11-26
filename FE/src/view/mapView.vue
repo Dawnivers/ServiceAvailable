@@ -36,7 +36,7 @@ import { unByKey } from 'ol/Observable.js';
 import { defaults } from 'ol/control/defaults.js';
 import { createDrawingController } from '@/map/drawing';
 
-import { createPoiMvtLayer } from '@/map/vectorTiles';
+import { createPoiMvtLayer, createGridMvtLayer, createRoadMvtLayer } from '@/map/vectorTiles';
 import { pickMvtPoi } from '@/map/pickMvt';
 
 // 向父组件暴露地图实例（场景就绪 / 销毁时各发一次）
@@ -173,6 +173,13 @@ onMounted(() => {
   const poiLayer = createPOILayer(map, CONFIG.WMS_URL, 'wuhan:poi', 'poi');
 
   const poiMvtLayer = createPoiMvtLayer(map, 'poiMvt');
+
+  // ★ 面、线两个工厂内部已经把 layerName / zIndex / minZoom 定死了
+  //   （见 map/vectorTiles.js），这里只负责「造出来 + 交给 watcher 管」。
+  //   zIndex：面 12 < 线 20 < 点 30 —— 点浮在线和面之上，才不会被色块压暗。
+  const gridMvtLayer = createGridMvtLayer(map, 'gridMvt');
+  const roadMvtLayer = createRoadMvtLayer(map, 'roadMvt');
+
   watchController([
     { id: 'base', layer: baseLayer },
     { id: 'anno', layer: annoLayer },
@@ -180,6 +187,8 @@ onMounted(() => {
     { id: 'heat', layer: heatLayer },
     { id: 'poi', layer: poiLayer },
     { id: 'poiMvt', layer: poiMvtLayer },
+    { id: 'gridMvt', layer: gridMvtLayer },
+    { id: 'roadMvt', layer: roadMvtLayer },
   ]);
 
   // 绘制控制器：分析图形单独一层，压在最上面（zIndex 100）
