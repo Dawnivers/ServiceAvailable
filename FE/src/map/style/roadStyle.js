@@ -5,10 +5,25 @@ import Stroke from 'ol/style/Stroke.js';
 const ROAD_LEVEL=[12,30,999]
 
 const ROAD_TIERS = [
-  { width: 2.2, core: '#37474F', casing: '#FFFFFF' },
-  { width: 1.4, core: '#4E6070', casing: '#FFFFFF' },
-  { width: 0.9, core: '#5B6B78', casing: '#FFFFFF' },
+  { width: 2.2, core: '#6745e6', casing: '#FFFFFF' },
+  { width: 1.4, core: '#b924df', casing: '#FFFFFF' },
+  { width: 0.9, core: '#810de0', casing: '#FFFFFF' },
 ];
+
+
+const STYLES = ROAD_TIERS.map(({ width, core, casing }) => [
+  new Style({
+    stroke: new Stroke({ color: casing, width: width + 1.6 }),
+  }),
+  new Style({
+    stroke: new Stroke({
+      color: core,
+      width,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }),
+  }),
+]);
 
 function tierOf(resolution) {
   const r = Number(resolution) || 0;
@@ -23,23 +38,5 @@ function tierOf(resolution) {
 }
 
 export function roadStyle(feature, resolution) {
-  const tier = tierOf(resolution);// 当前地图分辨率对应哪个线宽档位？
-
-  const c = ROAD_TIERS[tier];
-  const styles = [
-    new Style({
-      stroke: new Stroke({ color: c.casing, width: c.width + 1.6 }),
-    }),
-    
-    new Style({
-      stroke: new Stroke({
-        color: c.core,
-        width: c.width,
-        lineCap: 'round',
-        lineJoin: 'round',
-      }),
-    }),
-  ];
-
-  return styles;
+  return STYLES[tierOf(resolution)];
 }

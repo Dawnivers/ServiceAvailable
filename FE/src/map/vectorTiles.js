@@ -7,8 +7,8 @@ import { roadStyle } from './style/roadStyle.js';
 
 export const Z = { grid: 12, road: 20, poi: 30 };
 
-export const MIN_ZOOM = { poi: 0, grid: 8, road: 13 };
-export const TILE_MIN_ZOOM = { poi: 0, grid: 11, road: 12 };
+export const MIN_ZOOM = { poi: 12, grid: 8, road: 10 };
+export const TILE_MIN_ZOOM = { poi: 13, grid: 7, road: 11 };
 
 /**
  * @param {import('ol/Map').default} map
