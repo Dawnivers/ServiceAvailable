@@ -22,18 +22,17 @@
         </constructor>
     </resultMap>
 
-    <!-- ══════════════════════════════════════════════════════════════
-         唯一一条 SQL：把三个整数交给库里的瓦片函数。
-
-         为什么这么短：切瓦片的逻辑全在 PostgreSQL 的 poi_mvt() 里
-         （见 BE/db/05_mvt_poi.sql），Java 这一侧不参与任何几何计算。
-         这样换服务器、换语言（pg_tileserv / Node）都能复用同一份逻辑。
-
-         ★ 0 个要素时 ST_AsMVT 返回长度 0 的 bytea（不是 null），
-           到 controller 会变成 204，见 TileController。
-         ══════════════════════════════════════════════════════════════ -->
+  <!-- 点 -->
     <select id="selectPoiTile" resultMap="TileBlobMap">
         SELECT poi_mvt(#{z}, #{x}, #{y}) AS data
+    </select>
+   <!--面  -->
+    <select id="selectGridTile" resultMap="TileBlobMap">
+        SELECT grid_mvt(#{z}, #{x}, #{y}) AS data
+    </select>
+    <!-- 线 -->
+     <select id="selectRoadTile" resultMap="TileBlobMap">
+        SELECT road_mvt(#{z}, #{x}, #{y}) AS data
     </select>
 
 </mapper>

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.dawnivers.be.service.TileService;
+import com.dawnivers.be.tiles.TileLayer;
 
 /**
  * 矢量瓦片（MVT）接口。
@@ -64,12 +65,15 @@ public class TileController {
      * ★ produces 写了 MVT 类型：万一客户端显式要求 application/json，
      *   Spring 会直接 406，而不是先查库再把二进制当 JSON 发出去。
      */
-    @GetMapping(value = "/poi/{z}/{x}/{y:[0-9]+}.pbf", produces = MVT_MEDIA_TYPE)
-    public ResponseEntity<byte[]> poiTile(@PathVariable int z,
+    @GetMapping(value = "/{layer}/{z}/{x}/{y:[0-9]+}.pbf", produces = MVT_MEDIA_TYPE)
+    public ResponseEntity<byte[]> poiTile(
+                                          @PathVariable String layer,
+                                          @PathVariable int z,
                                           @PathVariable int x,
                                           @PathVariable int y) {
 
-        byte[] tile = tileService.poiTile(z, x, y);
+        TileLayer t = TileLayer.fromPath(layer);
+        byte[] tile = tileService.tile(t, z, x, y);
 
        
 

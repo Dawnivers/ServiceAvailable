@@ -6,6 +6,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.dawnivers.be.dto.TileBlob;
 import com.dawnivers.be.mapper.TileMapper;
+import com.dawnivers.be.tiles.TileLayer;
 
 
 @Service
@@ -29,10 +30,17 @@ public class TileService {
      * @return MVT 字节；**空瓦片返回长度 0 的数组**（不是 null），由 controller 决定返 204
      * @throws ResponseStatusException 400，z/x/y 越界时
      */
-    public byte[] poiTile(int z, int x, int y) {
-        validate(z, x, y);
+    public byte[] tile(TileLayer layer,int z, int x, int y) {
+        validate(z, x, y); //合法性检查
 
-        TileBlob blob = tileMapper.selectPoiTile(z, x, y);
+        TileBlob blob;
+
+        switch (layer) {
+            case POI -> blob = tileMapper.selectPoiTile(z, x, y);
+            case GRID -> blob = tileMapper.selectGridTile(z, x, y);
+            case ROAD -> blob = tileMapper.selectRoadTile(z, x, y);
+            default -> blob = null;
+        }
 
         // 三层都可能为空，逐层兜住：
         //   blob == null        → 理论上不会（SQL 一定返回一行），防御性
