@@ -75,7 +75,9 @@ public class TileController {
         TileLayer t = TileLayer.fromPath(layer);
         byte[] tile = tileService.tile(t, z, x, y);
 
-       
+        if (tile.length == 0) {
+        return ResponseEntity.noContent().cacheControl(CACHE).build();
+                }
 
         return ResponseEntity.ok()
                 

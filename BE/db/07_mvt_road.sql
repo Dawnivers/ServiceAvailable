@@ -15,7 +15,7 @@ RETURNS bytea AS $$
            w.id
     FROM walk_ways w, core, buf
     WHERE w.geom_3857 && buf.g    
-    AND (z >= 14 OR w.length_m >= 100)  --  低 zoom 只出主路：16,642 → 6,650 要素，452 → 197 KB     
+    AND (z >= 12 OR w.length_m >= 500)  --  低 zoom 只出主路：16,642 → 6,650 要素，452 → 197 KB     
   ),
   
   f AS (SELECT * FROM mvt WHERE geom IS NOT NULL ORDER BY id)

@@ -1,13 +1,17 @@
 package com.dawnivers.be.service;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.dawnivers.be.dto.TileBlob;
 import com.dawnivers.be.mapper.TileMapper;
+import com.dawnivers.be.tiles.TileKey;
 import com.dawnivers.be.tiles.TileLayer;
 
+
+import com.github.benmanes.caffeine.cache.Cache;
 
 @Service
 public class TileService {
@@ -20,8 +24,18 @@ public class TileService {
 
     private final TileMapper tileMapper;
 
-    public TileService(TileMapper tileMapper) {
+     /**  瓦片缓存，由 TileCacheConfig 提供的单例 Bean */
+    private final Cache<TileKey, byte[]> cache;
+
+    /**  缓存版本位，必须与 FE/.env 的 VITE_TILE_VERSION 同值 */
+    private final String version;
+
+     public TileService(TileMapper tileMapper,
+                       Cache<TileKey, byte[]> cache,
+                       @Value("${tiles.version:dev}") String version) {
         this.tileMapper = tileMapper;
+        this.cache = cache;
+        this.version = version;
     }
 
     /**
@@ -32,27 +46,29 @@ public class TileService {
      */
     public byte[] tile(TileLayer layer,int z, int x, int y) {
         validate(z, x, y); //合法性检查
+        
+        TileKey key = new TileKey(layer, z, x, y, version);
+        
+        
+        return cache.get(key, this::load);
+    }
 
-        TileBlob blob;
-
-        switch (layer) {
-            case POI -> blob = tileMapper.selectPoiTile(z, x, y);
-            case GRID -> blob = tileMapper.selectGridTile(z, x, y);
-            case ROAD -> blob = tileMapper.selectRoadTile(z, x, y);
-            default -> blob = null;
-        }
+     private byte[] load(TileKey k) {
+        TileBlob blob = switch (k.layer()) {
+            case POI  -> tileMapper.selectPoiTile(k.z(), k.x(), k.y());
+            case GRID -> tileMapper.selectGridTile(k.z(), k.x(), k.y());
+            case ROAD -> tileMapper.selectRoadTile(k.z(), k.x(), k.y());
+        };
 
         // 三层都可能为空，逐层兜住：
         //   blob == null        → 理论上不会（SQL 一定返回一行），防御性
         //   blob.data() == null → 同样防御
-        //   data.length == 0    → **正常情况**：这一格没有要素
-        // 最后统一成「空数组」交给 controller，由它决定返 204。
+        //   data.length == 0    → 正常情况：这一格没有要素
         if (blob == null || blob.data() == null) {
             return new byte[0];
         }
         return blob.data();
     }
-
     /**
      * 三个整数必须落在合法范围内。
      *
