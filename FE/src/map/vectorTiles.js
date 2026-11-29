@@ -5,10 +5,18 @@ import { poiStyle } from './style/poiStyle.js';
 import { gridStyle } from './style/gridStyle.js';
 import { roadStyle } from './style/roadStyle.js';
 
+// ★ 瓦片数据版本号：必须与 BE 的 tiles.version 同值（BE 默认 20261128）。
+//   它进 URL（?v=），是「换数据后所有缓存层一起失效」的唯一开关 ——
+//   浏览器 HTTP 缓存、Service Worker、服务端 Caffeine 的 key 认的都是它。
+//   换数据时：改 .env 的 VITE_TILE_VERSION + BE 的 tiles.version，各自重启即全站失效。
+//   注意 .env 被 FE/.gitignore 忽略（含天地图 token），所以这里的兜底值必须写真实版本，
+//   不能写 'dev' —— 否则新克隆/部署环境会拿到 v=dev，和 BE 的版本对不上。
+const TILE_VERSION = import.meta.env.VITE_TILE_VERSION ?? '20261128';
+
 export const Z = { grid: 12, road: 20, poi: 30 };
 
-export const MIN_ZOOM = { poi: 12, grid: 8, road: 10 };
-export const TILE_MIN_ZOOM = { poi: 13, grid: 7, road: 11 };
+export const MIN_ZOOM = { poi: 0, grid: 8, road: 10 };
+export const TILE_MIN_ZOOM = { poi: 0, grid: 7, road: 9 };
 
 /**
  * @param {import('ol/Map').default} map
@@ -45,7 +53,8 @@ function createMvtLayer(map, opts) {
 
     source: new VectorTileSource({
       format: new MVT({ layers: [layerName] }),
-      url: `/api/tiles/${layerName}/{z}/{x}/{y}.pbf`,
+      // 带版本号：URL 一变，浏览器缓存 / SW 缓存 / Caffeine 的 key 同时失效
+      url: `/api/tiles/${layerName}/{z}/{x}/{y}.pbf?v=${TILE_VERSION}`,
       minZoom: tileMinZoom,
       maxZoom: 20,
     }),

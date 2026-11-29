@@ -27,5 +27,14 @@ export default defineConfig({
         changeOrigin: true,
 },
     }
+  },
+
+  // ★ 本地验证 Service Worker 必须走 build + preview（dev 下刻意不注册 SW）。
+  //   preview 不会继承 server.proxy，得再写一份，否则 /api 和 /geoserver 都会 404。
+  preview: {
+    proxy: {
+      '/geoserver': { target: 'http://localhost:8080', changeOrigin: true },
+      '/api': { target: 'http://localhost:8094', changeOrigin: true },
+    },
   }
 })
