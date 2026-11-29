@@ -176,9 +176,16 @@ function gridLabelOf(properties, categoryKey) {
 
 /**
  * @param {import('ol/Map').default} map
- * @param {{ resolve?: () => ('grid'|'poi'|null) }} [options]
+ * @param {{ resolve?: () => ('grid'|'poi'|null), localPick?: (evt: { coordinate: number[], pixel: number[] }) => object|null|undefined }} [options]
  *   resolve 由调用方提供，每次鼠标移动 / 每次探针前都会重新问一遍
  *   「现在该查哪个图层」—— 不走 watcher，避免状态同步不上导致的静默失效。
+ *
+ *   localPick 只在「有矢量版（MVT）的图层」上提供，三态返回值是契约：
+ *     · 返回 hit 对象  → 本地命中，直接画（0 请求）
+ *     · 返回 null      → 本地已判定没命中，**不要**再去问服务器
+ *     · 返回 undefined → 这个图层没有矢量版，退回原来的探针分支
+ *   之所以要区分 null / undefined：WMS 与 MVT 是两个互斥图层，都映射到模式 'poi'，
+ *   hover 自己分不出现在开着哪一个，只能由调用方表态。
  * @returns {{
  *   clear: () => void,
  *   reset: () => void,
@@ -198,6 +205,8 @@ export function createHoverController(map, options = {}) {
    *     · 一次 pointermove 里读一次，成本可忽略
    */
   const resolve = options.resolve ?? (() => null);
+  /** 矢量版（MVT）本地命中；不提供 = 全部走 WMS 探针 */
+  const localPick = options.localPick ?? null;
   /** 当前热力图类别（'total' / 'school' / ...），同样每次现读，保证标签与配色一致 */
   const category = options.category ?? (() => 'total');
 
@@ -337,6 +346,31 @@ export function createHoverController(map, options = {}) {
       return;
     }
 
+    // ★ 矢量版（MVT）：命中在浏览器里就算完了，这一整段没有任何网络请求。
+    //   形状与探针返回的 hit 一致（{ id, geometry, properties }），
+    //   所以下面的结果锁 / draw / 光标逻辑原样复用，只少了 await。
+    //   三种返回值见 createHoverController 的 options 注释（hit / null / undefined）。
+    if (localPick && mode === 'poi') {
+      let picked;
+      try {
+        picked = localPick({ coordinate: lastCoord, pixel: lastPixel });
+      } catch {
+        picked = null; // 本地命中失败就当没悬停到，不走网络兜底（避免"偶发联网"）
+      }
+      if (picked !== undefined) {
+        lastAt = performance.now();
+        if (!picked) {
+          clear();
+          return;
+        }
+        if (picked.id && picked.id === lastId) return;
+        lastId = picked.id;
+        draw(picked);
+        if (target) target.style.cursor = 'pointer';
+        return;
+      }
+    }
+
     lastAt = performance.now();
     inFlight = true;
 
@@ -399,6 +433,35 @@ export function createHoverController(map, options = {}) {
 
   key = map.on('pointermove', onMove);
 
+  /**
+   * 清掉「选中态」。
+   *
+   * ★ 必须是一个独立函数，不能只写成返回对象里的方法：
+   *   clearSelectedIfHidden 在工厂作用域里调用它，写成对象方法就取不到
+   *   （会抛 ReferenceError，而它跑在 Vue 的 watcher 回调里 → 被静默吞掉，
+   *    表现就是"切了图层，环还在"，且控制台之外看不出任何异常）。
+   *   2026-11-29 就是这么翻的车。
+   */
+  function clearSelected() {
+    selectedHit = null;
+    selectedKind = null;
+    selSource.clear();
+  }
+
+  /**
+   * 选中框的「主人」已经不在显示 → 收掉。
+   *
+   * ★ 为什么需要它：POI 与热力图在 store 里互斥，切过去时"关掉 POI + 打开热力图"
+   *   是同一次状态变化。只看"是不是全关了"会漏掉这种互换，
+   *   POI 的选中光圈就留在了一张热力图上面（原 P0-4 的实际表现）。
+   *   判断交给调用方：它才知道哪个 store 位对应哪一类选中。
+   *
+   * @param {(kind: 'grid'|'poi') => boolean} stillVisible
+   */
+  function clearSelectedIfHidden(stillVisible) {
+    if (selectedKind && !stillVisible(selectedKind)) clearSelected();
+  }
+
   return {
     clear,
 
@@ -414,9 +477,7 @@ export function createHoverController(map, options = {}) {
      */
     setSelected(hit, kind) {
       if (!hit || !hit.geometry) {
-        selectedHit = null;
-        selectedKind = null;
-        selSource.clear();
+        clearSelected();
         return;
       }
       selectedHit = hit;
@@ -424,11 +485,11 @@ export function createHoverController(map, options = {}) {
       drawSelected();
     },
 
-    clearSelected() {
-      selectedHit = null;
-      selectedKind = null;
-      selSource.clear();
-    },
+    // ★ 用工厂里那个独立函数的引用，别在这里再写一份方法体：
+    //   clearSelectedIfHidden 只能看到作用域里的函数，两份实现迟早对不上
+    clearSelected,
+
+    clearSelectedIfHidden,
 
     /** 类别切换后标签数字会变，重画一次（几何不用重新请求） */
     refreshSelected() {

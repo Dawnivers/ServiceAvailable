@@ -42,6 +42,20 @@ import { pickMvtPoi } from '@/map/pickMvt';
 // 向父组件暴露地图实例（场景就绪 / 销毁时各发一次）
 const emit = defineEmits(['ready']);
 
+/**
+ * POI 类别 → 中文名。
+ * ★ 提到这里（而不是留在 singleclick 回调里）：点选和悬停都要用，
+ *   留在回调里等于每次点击都重建一个字典（原 P0-5）。
+ *   MVT 瓦片里没有 name 字段（会多传 340 KB）——标签只能先用类别名，
+ *   详情卡回来后再换成真名。
+ */
+const POI_CATEGORY_LABEL = {
+  school: '学校',
+  hospital: '医院',
+  mall: '商场',
+  park: '公园',
+};
+
 // ── 2. 配置区 ────────────────────────────────
 //    把会变的值集中放前面，这是你旧代码没做的（以后改起来方便）
 const CONFIG = {
@@ -202,8 +216,29 @@ onMounted(() => {
     resolve() {
       if (analysis.active) return null; // 分析模式下鼠标是在选中心 / 量距离
       if (layerStore.visible.heat) return 'grid';
+      // ★ WMS 与 MVT 是两个互斥图层，都映射到模式 'poi'；靠下面的 localPick 表态
+      if (layerStore.visible.poiMvt) return 'poi';
       if (layerStore.visible.poi) return 'poi';
       return null;
+    },
+    /**
+     * 矢量版 POI：命中在浏览器里算（0 请求），再交回 hover 去画。
+     * 三态：命中对象 / null（本地判定没命中）/ undefined（当前不是 MVT 模式，走 WMS 探针）。
+     *
+     * ★ 坐标**不要**转经纬度：hover 用 `GeoJSON.readGeometry()` 读它，而那个 reader
+     *   没给 featureProjection 就不会做变换 —— 瓦片要素本来就是 3857 米制坐标，
+     *   原样传进去才是对的。转成 4326 等于把度数当米数，圈会画到地图外
+     *   （probe.js 顶部注释里同一条坑，那里也留着"曾写成 4326 去解"的记录）。
+     */
+    localPick: (evt) => {
+      if (!layerStore.visible.poiMvt) return undefined;
+      const hit = pickMvtPoi(map, evt);
+      if (!hit?.geometry) return null;
+      return {
+        id: hit.id,
+        geometry: hit.geometry,
+        properties: { name: POI_CATEGORY_LABEL[hit.category] ?? '设施' },
+      };
     },
     // 悬停标签要跟热力图当前类别一致（全部 / 学校 / 医院 / 商场 / 公园）
     category: () => layerStore.heatCategory,
@@ -242,6 +277,8 @@ onMounted(() => {
         // ★ 用 pickGridFeature 而不是 pickGrid：选中态要画边框，
         //   需要 geometry；只拿 properties 画不出来。
         const hit = await pickGridFeature(map, evt);
+        // ★ 同上：探针是网络请求，回来时热力图可能已经关了，别再画框
+        if (!layerStore.visible.heat) return;
         if (hit) {
           gridStore.setInfo(hit.properties);
           hover?.setSelected(hit, 'grid'); // 选中：常驻主色边框
@@ -273,13 +310,6 @@ onMounted(() => {
       // ★ 点击序号：连点两下时，先回来的那次响应不能把名字贴到后点的环上
       const seq = ++pickSeq; // let pickSeq ==0
 
-      const POI_CATEGORY_LABEL = {
-        school: '学校',
-        hospital: '医院',
-        mall: '商场',
-        park: '公园',
-};
-
       //先画环
        hover?.setSelected(
         { ...mvt, properties: { name: POI_CATEGORY_LABEL[mvt.category] ?? '设施' } },
@@ -290,6 +320,12 @@ onMounted(() => {
        await selection.setPoi(mvt.gid);
 
       if (seq !== pickSeq) return; // 已经点了别的点，这次的名字作废
+
+      // ★ 还要再确认这一层还开着：详情是网络请求，回来之前的这段时间里
+      //   用户完全可能切到热力图去了（切图层时 watcher 已经把环清掉），
+      //   这里再把真名贴上去，就等于把环画回到热力图上——
+      //   表现就是"环上写着 滨湖村卫生室，浮在一片热力格网上"。
+      if (!layerStore.visible.poiMvt) return;
 
       // 详情回来后把标签换成真名（环不用重画，hover 内部会重绘一次）
       const name = selectionStore.poi?.name;
@@ -307,6 +343,9 @@ onMounted(() => {
       selection.clear();
       hover?.clearSelected();
     } else {
+      // ★ 同 MVT 分支：`pickPoi` 是网络请求，等它回来时图层可能已经被切走了，
+      //   这时再 setSelected 就是把一个 WMS 的光圈画到热力图上。
+      if (!layerStore.visible.poi) return;
       selection.setPoi(gid);
       hover?.setSelected(hit, 'poi');
     }
@@ -333,11 +372,27 @@ onMounted(() => {
  */
 registerWatcher(
   'hoverReset',
-  () => [analysis.active, layerStore.visible.heat, layerStore.visible.poi,layerStore.visible.poiMvt,],
-  ([analyzing, heatOn, poiOn]) => {
+  () => [
+    analysis.active,
+    layerStore.visible.heat,
+    layerStore.visible.poi,
+    layerStore.visible.poiMvt,
+    layerStore.visible.gridMvt,
+  ],
+  ([analyzing, heatOn, poiOn, poiMvtOn, gridMvtOn]) => {
     hover?.reset();
-    // 关热力图 / 进分析模式 → 选中框也该收掉，否则会浮在一张不相干的图上
-    if (analyzing || (!heatOn && !poiOn)) hover?.clearSelected();
+    // ★ 两件事分开判：
+    //   ① 进分析模式 → 一律收掉（这一下鼠标是在选中心 / 量距离）
+    //   ② 选中框的"主人"被关了 → 收掉。POI 与热力图、WMS 与 MVT 在 store 里互斥，
+    //      切过去时是"关一个 + 开一个"同时发生，只看"是否全关"会漏掉这种互换，
+    //      POI 光圈就留在了热力图上（原 P0-4：依赖写了 4 项、只解构 3 项、漏 gridMvt）
+    if (analyzing) {
+      hover?.clearSelected();
+      return;
+    }
+    hover?.clearSelectedIfHidden((kind) =>
+      kind === 'poi' ? poiOn || poiMvtOn : heatOn || gridMvtOn,
+    );
   },
 );
 

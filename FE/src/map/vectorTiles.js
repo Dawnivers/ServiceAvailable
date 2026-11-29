@@ -15,8 +15,16 @@ const TILE_VERSION = import.meta.env.VITE_TILE_VERSION ?? '20261128';
 
 export const Z = { grid: 12, road: 20, poi: 30 };
 
+// ★ grid 的低 zoom 门控：视图 z9 起才显示，对应瓦片 z8。
+//   SQL 侧同样门控 z < 8 返回空瓦片（06_mvt_grid.sql）——两处是同一个阈值，不是两个，
+//   改一个必须改另一个。挡掉的是 z7：单张 2.02 MB / 2.16 s，缩到全市时只会看到一张糊图。
+//
+// ★ 坑：OL 的图层 minZoom 是**排他**的（ol/layer/Layer.js:584 `zoom > layerState.minZoom`），
+//   minZoom=9 在 z9 这一级其实是隐藏的，要到 z10 才出现 —— 想"从 z9 显示"就得写 8。
+//   原来的 8 歪打正着是对的；2026-11-29 改门控时一度写成 9，实测 z9 一格不出、z10 才出，
+//   查 OL 源码才定位到这条语义（tileMinZoom 是瓦片号，语义正常，不用减 1）。
 export const MIN_ZOOM = { poi: 0, grid: 8, road: 10 };
-export const TILE_MIN_ZOOM = { poi: 0, grid: 7, road: 9 };
+export const TILE_MIN_ZOOM = { poi: 0, grid: 8, road: 9 };
 
 /**
  * @param {import('ol/Map').default} map
