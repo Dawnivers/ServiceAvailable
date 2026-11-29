@@ -46,12 +46,18 @@ public class TileController {
    
 
     /**
-     * 6 小时缓存。
-     * 不设 1 年那么长，是因为 poi 表会随 ETL 增量更新；
-     * 6 小时是「演示够快、数据又不会太旧」的折中。
-     * 真要做到秒级生效，得在 URL 上加数据版本号（/poi/{z}/{x}/{y}.pbf?v=20261121）。
+     * 一年 + immutable。
+     *
+     * ★ 敢给一年，前提是 URL 里带了版本号（?v=20261128）：
+     *   同一个 URL 的内容永远不变，换数据就是换 URL —— 失效靠版本号，不靠 max-age。
+     * ★ immutable 的实际作用：浏览器连「普通刷新时去问一下」都省了，直接吃缓存。
+     *   没有版本号时千万别这么写，否则会变成「一年不动」的事故。
+     * ★ 版本号是两处：BE 的 tiles.version（进 Caffeine 的 key）
+     *   + FE 的 VITE_TILE_VERSION（进 URL）。两边一起改才真的全站失效。
      */
-    private static final CacheControl CACHE = CacheControl.maxAge(Duration.ofHours(6)).cachePublic();
+    private static final CacheControl CACHE = CacheControl.maxAge(Duration.ofDays(365))
+            .cachePublic()
+            .immutable();
 
     private final TileService tileService;
 
