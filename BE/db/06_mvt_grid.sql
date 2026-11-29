@@ -4,7 +4,11 @@
 --  与 05_mvt_poi.sql 的结构完全一致，只差三处（面 vs 点）：
 --    ① 几何类型是 Polygon（生成列的 typmod 必须写对）
 --    ② 属性里带 r_*（卡片要倍数，实测 +24 KB；centroid 另算，不进瓦片）
---    ③ 有 z 门控（z < 11 直接空瓦片，详见 08 注释里的实测表）
+--    ③ 有 z 门控：z < 8 直接空瓦片（BE 转 204）。前端配套 view minZoom=8 / 瓦片 minZoom=8。
+--       挡掉的是 z7 —— 单张 2,020,894 B / 2,159 ms（2026-11-28 实测，武汉中心瓦片）。
+--       留着它只为一件事：让人缩到全市时等两秒看一张糊成一片的图，不值得。
+--       ★ 两处是同一个阈值：瓦片 z8 ↔ 视图 z9；而 OL 的图层 minZoom 是排他的
+--         （`zoom > minZoom` 才可见），所以前端写 8 才是"从 z9 起显示"。改一个必须改另一个。
 --
 --  实测（2026-11-24，武汉中心所在瓦片）：
 --    z10  5,355 格 / 276,803 B     z11  1,400 格 / 81,792 B
@@ -36,7 +40,10 @@ RETURNS bytea AS $$
       g.gid, g.total, g.school, g.hospital, g.mall, g.park,
       g.r_total, g.r_school, g.r_hospital, g.r_mall, g.r_park
     FROM grid_500m g, core, buf
-    WHERE g.geom_3857 && buf.g
+    -- 【策略·门控】z < 8 不出数据：低 zoom 一张瓦片 2 MB，收益远小于代价。
+    --   注意它在 WHERE 里而不是 RETURN 里短路 —— 这样空瓦片就是一个"零行的聚合"，
+    --   ST_AsMVT 对零行返回空 bytea，BE 的 length==0 分支照旧转 204。
+    WHERE z >= 8 AND g.geom_3857 && buf.g
      
   ),
   -- 【策略·收尾】被裁掉的行必须剔除，否则静默丢要素（同 05 坑）
