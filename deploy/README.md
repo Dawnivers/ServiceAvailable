@@ -246,6 +246,34 @@ scp deploy/geodata/Spatial.dump root@101.43.119.248:/www/wwwroot/serviceAnalysis
 ssh root@101.43.119.248 "cd /www/wwwroot/serviceAnalysis/deploy && ./deploy.sh restore && docker compose restart geoserver"
 ```
 
+### 数据库 / SQL 变了（表结构、函数、索引）
+
+`push.ps1` **不碰数据库**——它只换 jar 和 dist。`BE/db/*.sql` 改了必须单独 apply，否则代码在跑、
+函数还是旧的（或者根本没有），接口会 404 / 500。2026-11-29 上 MVT 时就踩了这一下：
+`/api/tiles/...` 全 404，因为服务器上一个瓦片函数都没有。
+
+```powershell
+# 一个个 apply，带 ON_ERROR_STOP，出错立刻停（管道进 psql = 逐条 autocommit，
+# 前面建好的列不会回滚，再跑一次就是 IF NOT EXISTS 跳过）
+Get-Content BE\db\05_mvt_poi.sql -Raw |
+  ssh root@101.43.119.248 "cd /www/wwwroot/serviceAnalysis/deploy && docker compose exec -T db psql -U postgres -d Spatial -v ON_ERROR_STOP=1 -q"
+```
+
+三个必知的坑：
+
+1. **`docker compose exec -T` 会吃掉 stdin**。用 `ssh "bash -s"` 跑一段脚本时，`psql` 会把脚本剩下的行
+   当成 SQL 读走，表现是「只输出了第一条命令就静默结束」。每个 exec 后面补 `< /dev/null`。
+2. **SQL 里的 CTE 名别撞关键字**。`05_mvt_poi.sql` 原来有个 CTE 叫 `full`，PG 18 直接
+   `syntax error at or near "full"`——本地库里的函数是更早一版建的，所以本地一直"看着正常"，
+   直到往空库上 apply 才炸。现在改叫 `dense`。
+3. **apply 完要两端对字节**，别只看"函数存在"：
+
+```sql
+select md5(poi_mvt(9,418,210)), md5(grid_mvt(8,209,105)), octet_length(grid_mvt(7,105,52));
+```
+
+   本地与服务器三条结果一模一样（最后一项是 `0`，即 z<8 门控生效），才算两端同源。
+
 ### 运维命令
 
 ```bash

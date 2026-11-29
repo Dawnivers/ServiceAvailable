@@ -45,7 +45,11 @@ AS $$
     ) s WHERE rn = 1
   ),
   -- 高 zoom：全量（和现在完全一样）
-  full AS (
+  -- ★ CTE 不能叫 full：FULL 是 SQL 关键字，PG 18 直接报
+  --   syntax error at or near "full"（本地和服务器都试过）。
+  --   这个名字换过一次就再也 apply 不上去，2026-11-29 部署到服务器时才暴露 ——
+  --   本地库里的函数是更早一版（没有这个 CTE）建的，所以本地一直"看着正常"。
+  dense AS (
     SELECT p.gid, p.category, p.geom_3857
     FROM poi p, buf
     WHERE p.geom_3857 && buf.g
@@ -54,7 +58,7 @@ AS $$
    mvt AS (
     SELECT ST_AsMVTGeom(x.geom_3857, core.g, 4096, 64, true) AS geom,
            x.gid, x.category
-    FROM (SELECT * FROM full UNION ALL SELECT * FROM sampled) x, core
+    FROM (SELECT * FROM dense UNION ALL SELECT * FROM sampled) x, core
   ),
  
  
